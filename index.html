@@ -38,12 +38,16 @@ form.addEventListener("submit", async e => {
     const roh = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]);
     const k = await crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt: d.slice(0, 16), iterations: 600000 }, roh, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
     const html = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: d.slice(16, 28) }, k, d.slice(28)));
+    try { sessionStorage.setItem("pw", pw); } catch {} // nur für diesen Tab, damit Neuladen klappt
+    document.activeElement?.blur(); // Handytastatur schließen
     document.open(); document.write(html); document.close();
   } catch (f) {
     info.textContent = f.message === "netz" ? "Laden hat nicht geklappt. Prüf deine Internetverbindung und versuch es nochmal." : "Das Passwort stimmt nicht.";
     knopf.disabled = false;
+    try { sessionStorage.removeItem("pw"); } catch {}
   }
 });
+try { const pw = sessionStorage.getItem("pw"); if (pw) { document.getElementById("pw").value = pw; form.requestSubmit(); } } catch {}
 </script>
 </body>
 </html>
