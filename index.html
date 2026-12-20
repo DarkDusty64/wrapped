@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<title>Wrapped</title>
+<style>
+* { box-sizing: border-box; margin: 0; }
+body { min-height: 100vh; display: grid; place-content: center; padding: 24px; background: #2b2be6; color: #fff; font-family: Bahnschrift, "Segoe UI", system-ui, sans-serif; }
+form { width: min(440px, 86vw); }
+h1 { font-size: 64px; line-height: 1; font-weight: 800; margin-bottom: 28px; }
+label { display: block; font-size: 18px; margin-bottom: 10px; }
+input, button { width: 100%; font: inherit; font-size: 22px; padding: 14px 16px; border-radius: 10px; border: 0; }
+input { background: #fff; color: #17130a; }
+button { margin-top: 12px; background: #ffd92e; color: #17130a; font-weight: 700; cursor: pointer; }
+button:disabled { opacity: .6; cursor: wait; }
+:focus-visible { outline: 4px solid #ff9fd3; outline-offset: 2px; }
+p { min-height: 1.5em; margin-top: 16px; font-size: 18px; }
+</style>
+</head>
+<body>
+<form>
+<h1>Wrapped</h1>
+<label for="pw">Passwort</label>
+<input id="pw" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="xxxx-xxxx-xxxx-xxxx" required autofocus>
+<button>Öffnen</button>
+<p role="status"></p>
+</form>
+<script>
+const form = document.querySelector("form"), knopf = document.querySelector("button"), info = document.querySelector("p");
+let laden;
+const hole = () => laden ??= fetch("inhalt.bin").then(r => { if (!r.ok) throw 0; return r.arrayBuffer(); }).catch(() => { laden = null; throw new Error("netz"); });
+form.addEventListener("submit", async e => {
+  e.preventDefault(); knopf.disabled = true; info.textContent = "Wird geladen …";
+  try {
+    const d = new Uint8Array(await hole()), pw = document.getElementById("pw").value.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const roh = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]);
+    const k = await crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt: d.slice(0, 16), iterations: 600000 }, roh, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+    const html = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: d.slice(16, 28) }, k, d.slice(28)));
+    document.open(); document.write(html); document.close();
+  } catch (f) {
+    info.textContent = f.message === "netz" ? "Laden hat nicht geklappt. Prüf deine Internetverbindung und versuch es nochmal." : "Das Passwort stimmt nicht.";
+    knopf.disabled = false;
+  }
+});
+</script>
+</body>
+</html>
