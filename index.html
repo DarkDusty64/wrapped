@@ -30,14 +30,31 @@ p { min-height: 1.5em; margin-top: 16px; font-size: 18px; }
 <script>
 const form = document.querySelector("form"), knopf = document.querySelector("button"), info = document.querySelector("p");
 let laden;
-const hole = () => laden ??= fetch("inhalt.bin").then(r => { if (!r.ok) throw 0; return r.arrayBuffer(); }).catch(() => { laden = null; throw new Error("netz"); });
+// no-cache: der Browser fragt jedes Mal nach, ob es eine neue Version gibt
+const datei = n => fetch(n, { cache: "no-cache" }).then(r => { if (!r.ok) throw 0; return r.arrayBuffer(); }).catch(() => { throw new Error("netz"); });
+const hole = () => laden ??= datei("inhalt.bin").catch(f => { laden = null; throw f; });
+const schluessel = async (pw, salz) => crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt: salz, iterations: 600000 },
+  await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]), { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+async function video(pw) { // gibt false zurück, wenn der Code nicht der Video-Code ist
+  let p; try { p = new Uint8Array(await datei("video.pruef")); } catch { return false; }
+  const k = await schluessel(pw, p.slice(0, 16));
+  try { await crypto.subtle.decrypt({ name: "AES-GCM", iv: p.slice(16, 28) }, k, p.slice(28)); } catch { return false; }
+  info.textContent = "Video wird geladen …";
+  const d = new Uint8Array(await datei("video.bin"));
+  const url = URL.createObjectURL(new Blob([await crypto.subtle.decrypt({ name: "AES-GCM", iv: d.slice(0, 12) }, k, d.slice(12))], { type: "video/mp4" }));
+  document.activeElement?.blur();
+  document.body.innerHTML = '<video controls autoplay playsinline style="width:100vw;height:100vh;object-fit:contain;background:#000"></video>';
+  document.body.style.cssText = "display:block;padding:0;background:#000";
+  document.querySelector("video").src = url;
+  return true;
+}
 form.addEventListener("submit", async e => {
   e.preventDefault(); knopf.disabled = true; info.textContent = "Wird geladen …";
   try {
     const d = new Uint8Array(await hole()), pw = document.getElementById("pw").value.toLowerCase().replace(/[^a-z0-9]/g, "");
-    const roh = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]);
-    const k = await crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt: d.slice(0, 16), iterations: 600000 }, roh, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
-    const html = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: d.slice(16, 28) }, k, d.slice(28)));
+    let html;
+    try { html = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: d.slice(16, 28) }, await schluessel(pw, d.slice(0, 16)), d.slice(28))); }
+    catch { if (await video(pw)) return; throw new Error("falsch"); }
     try { sessionStorage.setItem("pw", pw); } catch {} // nur für diesen Tab, damit Neuladen klappt
     document.activeElement?.blur(); // Handytastatur schließen
     document.open(); document.write(html); document.close();
